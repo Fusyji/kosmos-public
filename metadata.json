@@ -1,0 +1,6 @@
+{
+  "name": "Finanzas Personales",
+  "description": "Aplicación de gestión de finanzas personales, presupuestos, cuentas, inversiones y movimientos.",
+  "permissions": [],
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

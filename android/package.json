@@ -1,0 +1,11 @@
+{
+  "name": "kosmos-android",
+  "private": true,
+  "scripts": {
+    "generate": "node generate.cjs",
+    "build": "bash build.sh"
+  },
+  "devDependencies": {
+    "@bubblewrap/cli": "1.27.0"
+  }
+}

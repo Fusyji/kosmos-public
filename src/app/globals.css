@@ -1,0 +1,377 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-inter);
+  --font-heading: var(--font-sora);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text: var(--destructive-text);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-text: var(--success-text);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-text: var(--warning-text);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-text: var(--info-text);
+  --color-link: var(--link);
+  --color-primary-hover: var(--primary-hover);
+  --color-overlay: var(--overlay);
+  --color-primary-soft: var(--primary-soft);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-nav-glass: var(--nav-glass);
+  --color-premium-from: var(--premium-from);
+  --color-premium-to: var(--premium-to);
+  --color-premium-foreground: var(--premium-foreground);
+  --text-hero: 2.5rem;
+  --text-hero--line-height: 2.75rem;
+  --text-hero--letter-spacing: -0.02em;
+  --text-display: 1.875rem;
+  --text-display--line-height: 2.25rem;
+  --text-display--letter-spacing: -0.02em;
+  --text-section: 1.25rem;
+  --text-section--line-height: 1.625rem;
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) - 0.25rem);
+  --radius-md: calc(var(--radius) - 0.125rem);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 0.25rem);
+  --radius-2xl: calc(var(--radius) + 0.5rem);
+  --radius-3xl: calc(var(--radius) + 1rem);
+  --radius-4xl: calc(var(--radius) + 1.5rem);
+}
+
+:root {
+  color-scheme: light;
+  --background: #f2f0eb;
+  --foreground: #292827;
+  --card: #FFFFFF;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #421d24;
+  --primary-foreground: #FFFFFF;
+  --primary-hover: color-mix(in srgb, var(--primary) 88%, var(--foreground));
+  --secondary: #d4c7ff;
+  --secondary-foreground: var(--foreground);
+  --muted: #eae7e1;
+  --muted-foreground: #666666;
+  --accent: #e8e1f4;
+  --accent-foreground: var(--foreground);
+  --success: #c7d9d0;
+  --success-foreground: var(--destructive-foreground);
+  /* Texto semántico en claro: 6,5:1 / 7,1:1 / 7,5:1 sobre card; el color nunca es la única señal (signo y flecha). */
+  --success-text: #0b6b4f;
+  --warning: #ead9bb;
+  --warning-foreground: var(--destructive-foreground);
+  --warning-text: #7a4f00;
+  --destructive: #ead0d5;
+  --destructive-foreground: #292827;
+  --overlay: var(--destructive-foreground);
+  --destructive-text: #a32035;
+  /* Roles de la UI moderna (alias de tokens existentes, siguen el tema). */
+  --primary-soft: var(--accent);
+  --surface-sunken: var(--muted);
+  --nav-glass: color-mix(in srgb, var(--card) 96%, transparent); /* sin backdrop-blur: causaba tirones al desplazar en móviles modestos */
+  --premium-from: #421d24;
+  --premium-to: #5a2b35;
+  --premium-foreground: #ffffff;
+  --info: var(--primary);
+  --info-foreground: var(--primary-foreground);
+  --info-text: var(--link);
+  --border: #e3e3e2;
+  /* El contorno de un campo necesita ≥3:1 también sobre --background (3,38:1 en claro). */
+  --input: color-mix(in srgb, var(--border), var(--foreground) 52%);
+  --ring: #421d24;
+  --link: #714cb6;
+  --chart-1: #421d24;
+  --chart-2: #b9a6d8;
+  --chart-3: #8a7477;
+  --chart-4: #c4ad89;
+  --chart-5: var(--muted-foreground);
+  --radius: 1rem;
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --series-1: var(--chart-1);
+  --series-2: var(--chart-2);
+  --series-3: var(--chart-3);
+  --series-4: var(--chart-4);
+  --series-5: var(--chart-5);
+  --series-6: var(--foreground);
+  --series-7: #ad8d98;
+  --series-8: #8e857b;
+  --viz-grid: var(--border);
+  --viz-axis: var(--muted-foreground);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #211e20;
+  --foreground: #f2f0eb;
+  --card: #2c282b;
+  --muted: #373136;
+  --muted-foreground: #b9b2b5;
+  --accent: #443849;
+  --primary: #d4c7ff;
+  --primary-foreground: #292827;
+  --secondary: #443849;
+  --link: #d4c7ff;
+  --chart-1: #d4c7ff;
+  --chart-2: #ba929b;
+  --chart-3: #d2c3b3;
+  --chart-4: #c4ad89;
+  --success-text: var(--success);
+  --warning-text: var(--warning);
+  --destructive-text: var(--destructive);
+  --border: #51494f;
+  --ring: #d4c7ff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Sin desplazamientos ni giros decorativos; los cambios de estado siguen
+     visibles como fundidos de color u opacidad (conservan su duración). */
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: color, background-color, border-color, opacity !important;
+    scroll-behavior: auto !important;
+  }
+  /* El indicador de carga sigue girando: si se detiene, no se ve que algo está en curso. */
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "ss01" on;
+  }
+  html {
+    @apply font-sans;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-heading), var(--font-sans);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+}
+
+/*
+ * Con el teclado abierto (un campo de texto enfocado) la barra inferior y el botón flotante
+ * quedaban sobre el teclado y tapaban lo que se escribe. Se ocultan mientras dure el foco.
+ * Los selectores nativos, casillas y botones no abren teclado y no cuentan.
+ */
+body:has(
+    :is(
+        input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="range"], [type="color"], [type="hidden"]),
+        textarea,
+        [contenteditable="true"]
+      ):focus
+  )
+  [data-keyboard-hide] {
+  display: none;
+}
+
+/* El teclado ocultó la barra inferior: lo que flotaba sobre ella (p. ej. el campo del asistente) baja al borde. */
+body:has(
+    :is(
+        input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="range"], [type="color"], [type="hidden"]),
+        textarea,
+        [contenteditable="true"]
+      ):focus
+  )
+  [data-above-nav] {
+  bottom: 0.5rem;
+}
+
+/*
+ * Paletas de color (Configuración → Paleta). Se activan con data-palette en <html>; «default» no lleva atributo.
+ * Cada paleta define el MISMO conjunto de variables en claro y en oscuro (así ninguna se filtra de un modo al otro).
+ * Contrastes medidos: texto ≥4,5:1, texto principal ≥7:1 y contorno de campo ≥3:1 en todas.
+ */
+
+:root:not(.dark)[data-palette="azul"] {
+  --background: #eef2f8;
+  --muted: #e2e9f3;
+  --accent: #dbe6f7;
+  --primary: #1b3a6b;
+  --ring: #1b3a6b;
+  --secondary: #c5d6f5;
+  --link: #2a58ad;
+  --border: #dfe5ee;
+  --premium-from: #1b3a6b;
+  --premium-to: #2a4f8f;
+  --chart-1: #1b3a6b;
+  --chart-2: #8fb0e4;
+  --chart-3: #6f86a8;
+}
+:root.dark[data-palette="azul"] {
+  --background: #141a24;
+  --card: #1c2431;
+  --muted: #263146;
+  --accent: #2a3a57;
+  --primary: #a9c4f5;
+  --primary-foreground: #0f1a2e;
+  --ring: #a9c4f5;
+  --secondary: #2a3a57;
+  --link: #a9c4f5;
+  --border: #3d4a63;
+  --premium-from: #1b3a6b;
+  --premium-to: #2a4f8f;
+  --chart-1: #a9c4f5;
+  --chart-2: #6f8fc4;
+  --chart-3: #b8c6dc;
+}
+
+:root:not(.dark)[data-palette="rojo"] {
+  --background: #f6efee;
+  --muted: #efe3e1;
+  --accent: #f9e5e2;
+  --primary: #8f1d2c;
+  --ring: #8f1d2c;
+  --secondary: #f2c4c4;
+  --link: #b3263a;
+  --border: #eadedd;
+  --premium-from: #8f1d2c;
+  --premium-to: #b0293c;
+  --chart-1: #8f1d2c;
+  --chart-2: #e0a0a6;
+  --chart-3: #9a7478;
+}
+:root.dark[data-palette="rojo"] {
+  --background: #221a1b;
+  --card: #2e2224;
+  --muted: #3a2b2d;
+  --accent: #4a2c31;
+  --primary: #f2b6bb;
+  --primary-foreground: #2b0f13;
+  --ring: #f2b6bb;
+  --secondary: #4a2c31;
+  --link: #f2b6bb;
+  --border: #5a4448;
+  --premium-from: #8f1d2c;
+  --premium-to: #b0293c;
+  --chart-1: #f2b6bb;
+  --chart-2: #cf8c93;
+  --chart-3: #d9bcbf;
+}
+
+:root:not(.dark)[data-palette="verde"] {
+  --background: #eef3ee;
+  --muted: #e2ebe3;
+  --accent: #d9ecdc;
+  --primary: #1f5a3a;
+  --ring: #1f5a3a;
+  --secondary: #bfe0c8;
+  --link: #26734b;
+  --border: #dce6dd;
+  --premium-from: #1f5a3a;
+  --premium-to: #2c7a50;
+  --chart-1: #1f5a3a;
+  --chart-2: #8cc4a0;
+  --chart-3: #6f8f78;
+}
+:root.dark[data-palette="verde"] {
+  --background: #172019;
+  --card: #1f2b22;
+  --muted: #293a2e;
+  --accent: #2f4636;
+  --primary: #b4e0c0;
+  --primary-foreground: #0e2415;
+  --ring: #b4e0c0;
+  --secondary: #2f4636;
+  --link: #b4e0c0;
+  --border: #435a49;
+  --premium-from: #1f5a3a;
+  --premium-to: #2c7a50;
+  --chart-1: #b4e0c0;
+  --chart-2: #7fb593;
+  --chart-3: #bcd3c2;
+}
+
+:root:not(.dark)[data-palette="morado"] {
+  --background: #f3effa;
+  --muted: #e9e2f5;
+  --accent: #ece4fa;
+  --primary: #4b2a8a;
+  --ring: #4b2a8a;
+  --secondary: #d4c7ff;
+  --link: #6a3fc0;
+  --border: #e4dcf0;
+  --premium-from: #4b2a8a;
+  --premium-to: #62399f;
+  --chart-1: #4b2a8a;
+  --chart-2: #b9a6e8;
+  --chart-3: #8a7aa8;
+}
+:root.dark[data-palette="morado"] {
+  --background: #1a1524;
+  --card: #271f33;
+  --muted: #332a42;
+  --accent: #43336a;
+  --primary: #cdb8ff;
+  --primary-foreground: #1d0f3a;
+  --ring: #cdb8ff;
+  --secondary: #43336a;
+  --link: #cdb8ff;
+  --border: #4f4363;
+  --premium-from: #4b2a8a;
+  --premium-to: #62399f;
+  --chart-1: #cdb8ff;
+  --chart-2: #9d86d6;
+  --chart-3: #c9bde3;
+}
+
+/* Flecha propia de los desplegables: la nativa queda pegada al borde. Gris medio: ≥3:1 en claro y oscuro. */
+.native-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d7d7d' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.875rem center;
+  background-size: 1.125rem;
+}

@@ -1,0 +1,32 @@
+# Pasarela local: las dos rutas de Supabase que usa la app y la plantilla de correo (sin secretos).
+_format_version: "2.1"
+services:
+  - name: auth
+    url: http://auth:9999/
+    routes:
+      - name: auth
+        paths: [/auth/v1/]
+        strip_path: true
+  - name: rest
+    url: http://rest:3000/
+    routes:
+      - name: rest
+        paths: [/rest/v1/]
+        strip_path: true
+    plugins:
+      # Como el gateway de Supabase: una petición solo con `apikey` recibe su rol (PostgREST valida el JWT).
+      - name: request-transformer
+        config:
+          add:
+            headers: ["Authorization: Bearer $(headers.apikey or '')"]
+  - name: templates
+    url: http://127.0.0.1:1/
+    routes:
+      - name: templates
+        paths: [/templates/]
+    plugins:
+      - name: request-termination
+        config:
+          status_code: 200
+          content_type: text/html; charset=utf-8
+          body: "<h2>Kosmos (local)</h2><p>Tu código es:</p><p style=\"font-size:24px\"><strong>{{ .Token }}</strong></p>"

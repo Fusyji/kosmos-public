@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.kosmos.local",
+      "sha256_cert_fingerprints": [
+        "2C:D7:F4:5D:04:98:21:36:85:4B:7D:6A:AE:36:F2:B1:81:65:E2:41:8C:34:05:12:BE:C0:C2:2A:D3:52:BC:02"
+      ]
+    }
+  }
+]

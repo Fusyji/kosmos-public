@@ -1,0 +1,100 @@
+# Kosmos 100 % local: lo mínimo de Supabase que usa la app. Se maneja con local.sh (las variables salen de su stack.env).
+# Solo Kong y el buzón publican puertos, y solo en 127.0.0.1. Las imágenes que falten se descargan una sola vez.
+name: ${KOSMOS_LOCAL_PROJECT}
+
+x-base: &base
+  pull_policy: missing
+  restart: "no"
+  labels:
+    app: kosmos-local
+
+services:
+  db:
+    <<: *base
+    image: public.ecr.aws/supabase/postgres:17.11.0.011
+    mem_limit: 1g
+    # Sin esto el primer arranque registra en claro el ALTER USER ... PASSWORD de la imagen.
+    command: ["postgres", "-D", "/etc/postgresql", "-c", "log_statement=none"]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      # La imagen no declara volumen: sin este montaje los datos vivirían dentro del contenedor.
+      - db:/var/lib/postgresql/data
+
+  auth:
+    <<: *base
+    image: public.ecr.aws/supabase/gotrue:v2.197.0
+    mem_limit: 256m
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: http://127.0.0.1:${KONG_PORT}/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_SITE_URL: http://localhost:${APP_PORT}
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_MAILER_OTP_LENGTH: "6"
+      GOTRUE_MAILER_OTP_EXP: "3600"
+      GOTRUE_SMTP_HOST: mail
+      GOTRUE_SMTP_PORT: "1025"
+      GOTRUE_SMTP_ADMIN_EMAIL: kosmos@kosmos.local
+      GOTRUE_SMTP_SENDER_NAME: Kosmos local
+      GOTRUE_SMTP_MAX_FREQUENCY: 1s
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: "100"
+      GOTRUE_MAILER_TEMPLATES_CONFIRMATION: http://kong:8000/templates/codigo
+      GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: http://kong:8000/templates/codigo
+      GOTRUE_MAILER_TEMPLATES_RECOVERY: http://kong:8000/templates/codigo
+      GOTRUE_MAILER_SUBJECTS_CONFIRMATION: Kosmos - código de verificación
+      GOTRUE_MAILER_SUBJECTS_MAGIC_LINK: Kosmos - código de acceso
+      GOTRUE_MAILER_SUBJECTS_RECOVERY: Kosmos - código de recuperación
+
+  rest:
+    <<: *base
+    image: public.ecr.aws/supabase/postgrest:v16.5
+    mem_limit: 256m
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+
+  kong:
+    <<: *base
+    image: public.ecr.aws/supabase/kong:2.8.1
+    mem_limit: 512m
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /etc/kong/kosmos.yml
+      KONG_PLUGINS: request-transformer,request-termination
+      KONG_NGINX_WORKER_PROCESSES: "1"
+    volumes:
+      - ./kong.yml:/etc/kong/kosmos.yml:ro,z
+    ports:
+      - "127.0.0.1:${KONG_PORT}:8000"
+
+  mail:
+    <<: *base
+    image: public.ecr.aws/supabase/mailpit:v1.31.3
+    mem_limit: 256m
+    environment:
+      # Solo atiende estos Host: evita que una web ajena lea los códigos por DNS rebinding.
+      MP_ALLOWED_HOSTS: 127.0.0.1,localhost
+    ports:
+      - "127.0.0.1:${MAIL_PORT}:8025"
+
+volumes:
+  # Lo crea local.sh; al ser externo, compose no puede borrarlo.
+  db:
+    external: true
+    name: ${KOSMOS_LOCAL_PROJECT}-db
+
+networks:
+  default:
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: 127.0.0.1

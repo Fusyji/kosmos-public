@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "main": "worker.ts",
+  "name": "kosmos",
+  "keep_names": false,
+  "minify": true,
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Solo se sirve por kosmos.example.com: sin URL pública *.workers.dev ni de vista previa.
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  // Ejecuta el Worker junto a Supabase (AWS us-west-2): cada petición hace varias llamadas a su
+  // API y, desde un punto de presencia lejano, cada una costaba decenas de ms. Los assets
+  // estáticos se siguen sirviendo desde el borde. Hay que cambiar el host si cambia SUPABASE_URL.
+  "placement": { "hostname": "tu-proyecto-ref.supabase.co" },
+  // Pesos del clasificador local del asistente, servidos en /modelos/* (src/lib/serve-model.ts).
+  // El bucket debe existir ANTES de desplegar esta configuración: ver docs/MODELO-LOCAL.md.
+  "r2_buckets": [{ "binding": "MODELOS", "bucket_name": "kosmos-modelos" }],
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "kosmos"
+    }
+  ],
+  // 23:00 UTC = 19:00 Caracas.
+  "triggers": {
+    "crons": ["0 23 * * *"]
+  }
+}

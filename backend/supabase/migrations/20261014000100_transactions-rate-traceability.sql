@@ -1,0 +1,365 @@
+-- MULTIMONEDA 01A · Trazabilidad de la tasa en transferencias entre monedas.
+-- SOLO LOCAL: no aplicar en InsForge Cloud sin autorización del propietario.
+--
+-- Orientación canónica de la tasa: VES por 1 USD (p. ej. 876.79760000).
+-- Una transferencia VES->USD guarda la MISMA orientación: el recibido en USD
+-- se obtiene dividiendo por la tasa, nunca multiplicando por su inversa.
+--
+-- Todo es ANULABLE: las transferencias antiguas siguen funcionando sin tasa
+-- y sin metadatos. Editar una transferencia antigua sin tasa no inventa datos.
+--
+-- Garantías de integridad de esta migración:
+--  * Procedencia inequívoca: `rate_source = 'usuario'` y
+--    `rate_verification_method = 'declarada-usuario'` (los dominios automáticos
+--    de fx_rates no aplican a movimientos; ver MULTIMONEDA 01B).
+--  * Coherencia tasa ↔ importe recibido: el recibido se recalcula con la tasa
+--    en el trigger, con el mismo redondeo y orientación que el cliente.
+
+alter table public.transactions
+  add column if not exists rate numeric(30, 12),
+  add column if not exists rate_effective_date date,
+  add column if not exists rate_source text,
+  add column if not exists rate_verification_method text;
+
+alter table public.transactions
+  drop constraint if exists transactions_rate_positive,
+  drop constraint if exists transactions_rate_meta_coherent,
+  drop constraint if exists transactions_rate_source,
+  drop constraint if exists transactions_rate_source_len,
+  drop constraint if exists transactions_rate_verification,
+  drop constraint if exists transactions_rate_date_not_future;
+
+alter table public.transactions
+  add constraint transactions_rate_positive check (rate is null or rate > 0),
+  add constraint transactions_rate_meta_coherent check (
+    (rate is null and rate_effective_date is null and rate_source is null and rate_verification_method is null)
+    or (rate is not null and rate_effective_date is not null and rate_source is not null and rate_verification_method is not null)
+  ),
+  -- Procedencia INEQUÍVOCA: la tasa de una transferencia la declara quien la hace.
+  -- Los dominios automáticos ("manual-operador", "automatico-tercero", "bcv"…)
+  -- pertenecen a fx_rates (MULTIMONEDA 01B), no a los movimientos: un usuario
+  -- no puede declararse verificado por un tercero.
+  add constraint transactions_rate_source check (rate_source is null or rate_source = 'usuario'),
+  add constraint transactions_rate_verification check (
+    rate_verification_method is null or rate_verification_method = 'declarada-usuario'
+  ),
+  add constraint transactions_rate_date_not_future check (rate_effective_date is null or rate_effective_date <= date);
+
+-- Texto decimal -> numeric(30,12) exacto (nunca float): 1-18 digitos enteros y hasta 12 decimales.
+create function public._text_numeric(s text, p_key text) returns numeric(30, 12)
+language plpgsql immutable set search_path = pg_catalog, public, pg_temp as $$
+begin
+  if s is null or s !~ '^\d{1,18}(\.\d{1,12})?$' then
+    perform public._fail('validation', p_key || ' debe ser un decimal positivo en texto');
+  end if;
+  return s::numeric(30, 12);
+end $$;
+-- El EXECUTE de `_text_numeric` se revoca en el bloque de privilegios del final.
+
+-- La tasa solo aplica a transferencias entre monedas compatibles (USD <-> VES)
+-- y el importe recibido debe derivarse EXACTAMENTE de esa tasa.
+create function public.tg_transaction_rate_check() returns trigger
+language plpgsql set search_path = pg_catalog, public, pg_temp as $$
+declare
+  v_from text;
+  v_to text;
+  v_expected numeric;
+  v_q numeric;
+  v_r numeric;
+begin
+  if new.rate is null then
+    if new.rate_effective_date is not null or new.rate_source is not null or new.rate_verification_method is not null then
+      perform public._fail('validation', 'Metadatos de tasa sin tasa');
+    end if;
+    return new;
+  end if;
+  -- Defensa en profundidad: `_parse_tx` ya garantiza rate > 0, pero el trigger
+  -- no divide por una tasa que no sea positiva (las CHECK se evalúan DESPUÉS).
+  if new.rate <= 0 then
+    perform public._fail('validation', 'La tasa debe ser positiva');
+  end if;
+  if new.type <> 'transfer' or new.to_account_id is null then
+    perform public._fail('validation', 'La tasa solo aplica a transferencias');
+  end if;
+  if new.to_amount is null then
+    perform public._fail('validation', 'La tasa exige importe recibido');
+  end if;
+  -- Precisión funcional: 1–8 decimales significativos (el contrato del dominio).
+  -- NUMERIC(30,12) admite 12, pero el relleno de ceros NO es precisión añadida:
+  -- "876.797600000000" es válido (== trunc a 8) y "876.797612345678" se RECHAZA
+  -- aquí (nunca se trunca en silencio una tasa declarada por el usuario).
+  if new.rate <> trunc(new.rate, 8) then
+    perform public._fail('validation', 'La tasa admite como máximo 8 decimales significativos');
+  end if;
+  select a.currency into v_from from public.accounts a where a.user_id = new.user_id and a.id = new.account_id;
+  select a.currency into v_to from public.accounts a where a.user_id = new.user_id and a.id = new.to_account_id;
+  if v_from is null or v_to is null then
+    perform public._fail('validation', 'Cuentas de la transferencia inexistentes');
+  end if;
+  if not ((v_from = 'USD' and v_to = 'VES') or (v_from = 'VES' and v_to = 'USD')) then
+    perform public._fail('validation', 'La tasa solo aplica entre USD y VES');
+  end if;
+  -- Coherencia tasa ↔ importe recibido (validada también en PostgreSQL, para que
+  -- una solicitud manipulada no guarde una tasa contradictoria con los importes).
+  -- Mismo redondeo que el cliente: «mitad hacia fuera de cero», sobre NUMERIC
+  -- exacto (nunca coma flotante), con la orientación canónica VES por 1 USD.
+  if v_from = 'USD' then
+    v_expected := round(new.amount * new.rate); -- céntimos USD × tasa = céntimos VES
+  else
+    v_q := trunc(new.amount / new.rate);        -- céntimos VES ÷ tasa = céntimos USD
+    v_r := new.amount - (v_q * new.rate);       -- resto exacto (el producto es exacto)
+    v_expected := case when v_r * 2 >= new.rate then v_q + 1 else v_q end;
+  end if;
+  if new.to_amount <> v_expected then
+    perform public._fail('validation', 'El importe recibido no corresponde a la tasa declarada');
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists transactions_rate_check on public.transactions;
+create trigger transactions_rate_check
+  before insert or update on public.transactions
+  for each row execute function public.tg_transaction_rate_check();
+
+-- _tx_json: exponer la trazabilidad de la tasa al cliente.
+create or replace function public._tx_json(t public.transactions) returns jsonb
+language sql stable set search_path = pg_catalog, public, pg_temp as $$
+  select jsonb_strip_nulls(jsonb_build_object(
+    'id', t.id, 'type', t.type, 'date', to_char(t.date, 'YYYY-MM-DD'), 'amount', t.amount::text,
+    'accountId', t.account_id, 'toAccountId', t.to_account_id, 'toAmount', t.to_amount::text,
+    'categoryId', t.category_id, 'investmentId', t.investment_id, 'quantity', t.quantity::text,
+    'closesPosition', case when t.closes_position then true end, 'description', t.description,
+    'rate', t.rate::text, 'rateEffectiveDate', to_char(t.rate_effective_date, 'YYYY-MM-DD'),
+    'rateSource', t.rate_source, 'rateVerificationMethod', t.rate_verification_method,
+    'rowVersion', t.row_version::text))
+$$;
+
+create or replace function public._parse_tx(p_uid uuid, p jsonb) returns public.transactions
+language plpgsql set search_path = pg_catalog, public, pg_temp as $$
+declare
+  r public.transactions;
+  k text;
+  v_desc text;
+begin
+  if p is null or jsonb_typeof(p) <> 'object' then
+    perform public._fail('validation', 'tx debe ser un objeto');
+  end if;
+  for k in select jsonb_object_keys(p) loop
+    if k <> all (array['id', 'type', 'date', 'amount', 'accountId', 'toAccountId', 'toAmount', 'categoryId',
+                       'investmentId', 'quantity', 'closesPosition', 'description',
+                       'rate', 'rateEffectiveDate', 'rateSource', 'rateVerificationMethod']) then
+      perform public._fail('validation', 'Campo no permitido: ' || left(k, 40));
+    end if;
+  end loop;
+  r.user_id := p_uid;
+  r.id := public._wire_uuid(p, 'id', true);
+  r.type := p ->> 'type';
+  if jsonb_typeof(p -> 'type') is distinct from 'string'
+     or r.type not in ('income', 'expense', 'transfer', 'investment', 'divestment') then
+    perform public._fail('validation', 'type no válido');
+  end if;
+  r.date := public._wire_date(p, 'date');
+  r.amount := public._wire_int(p, 'amount', 1, 1000000000000, true);
+  r.account_id := public._wire_uuid(p, 'accountId', true);
+  r.to_account_id := public._wire_uuid(p, 'toAccountId', false);
+  r.to_amount := public._wire_int(p, 'toAmount', 1, 1000000000000, false);
+  r.category_id := public._wire_uuid(p, 'categoryId', false);
+  r.investment_id := public._wire_uuid(p, 'investmentId', false);
+  r.quantity := public._wire_int(p, 'quantity', 1, 1000000000000000, false);
+  r.closes_position := false;
+  if p ? 'closesPosition' then
+    if jsonb_typeof(p -> 'closesPosition') <> 'boolean' then
+      perform public._fail('validation', 'closesPosition debe ser booleano');
+    end if;
+    r.closes_position := (p ->> 'closesPosition')::boolean;
+  end if;
+  if p ? 'description' and jsonb_typeof(p -> 'description') <> 'null' then
+    if jsonb_typeof(p -> 'description') <> 'string' then
+      perform public._fail('validation', 'description debe ser texto');
+    end if;
+    v_desc := btrim(p ->> 'description');
+    if char_length(v_desc) > 200 then
+      perform public._fail('validation', 'description supera 200 caracteres');
+    end if;
+    r.description := nullif(v_desc, '');
+  end if;
+  -- MULTIMONEDA 01A: trazabilidad de tasa (opcional; sin tasa => sin metadatos).
+  if p ? 'rate' and jsonb_typeof(p -> 'rate') <> 'null' then
+    if jsonb_typeof(p -> 'rate') <> 'string' then
+      perform public._fail('validation', 'rate debe ser texto decimal');
+    end if;
+    r.rate := public._text_numeric(p ->> 'rate', 'rate');
+    if r.rate <= 0 then
+      perform public._fail('validation', 'La tasa debe ser positiva');
+    end if;
+  end if;
+  if p ? 'rateEffectiveDate' and jsonb_typeof(p -> 'rateEffectiveDate') <> 'null' then
+    r.rate_effective_date := public._wire_date(p, 'rateEffectiveDate');
+  end if;
+  if p ? 'rateSource' and jsonb_typeof(p -> 'rateSource') <> 'null' then
+    if jsonb_typeof(p -> 'rateSource') <> 'string' then
+      perform public._fail('validation', 'rateSource debe ser texto');
+    end if;
+    r.rate_source := nullif(btrim(p ->> 'rateSource'), '');
+    -- Procedencia inequívoca: en un movimiento la tasa la declara el usuario.
+    if r.rate_source is not null and r.rate_source <> 'usuario' then
+      perform public._fail('validation', 'rateSource no válido: la tasa de una transferencia la declara el usuario');
+    end if;
+  end if;
+  if p ? 'rateVerificationMethod' and jsonb_typeof(p -> 'rateVerificationMethod') <> 'null' then
+    if jsonb_typeof(p -> 'rateVerificationMethod') <> 'string'
+       or (p ->> 'rateVerificationMethod') <> 'declarada-usuario' then
+      perform public._fail('validation', 'rateVerificationMethod no válido: un usuario no puede declararse verificado por un tercero');
+    end if;
+    r.rate_verification_method := p ->> 'rateVerificationMethod';
+  end if;
+  if (r.rate is null) <> (r.rate_effective_date is null) then
+    perform public._fail('validation', 'La tasa y su fecha van juntas');
+  end if;
+  if r.rate is not null and (r.rate_source is null or r.rate_verification_method is null) then
+    perform public._fail('validation', 'La tasa exige fuente y procedencia');
+  end if;
+  if r.rate is not null and r.rate_effective_date > r.date then
+    perform public._fail('validation', 'La fecha de la tasa no puede ser posterior a la del movimiento');
+  end if;
+  return r;
+end $$;
+create or replace function public.save_transaction(p_request_id uuid, p_tx jsonb, p_expected_version text default null,
+                                        p_ack uuid[] default '{}', p_same_day_included boolean default false) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, public, pg_temp set lock_timeout = '5s' as $$
+declare
+  v_uid uuid;
+  v_fp text;
+  v_prev jsonb;
+  v_new public.transactions;
+  v_old public.transactions;
+  v_locked public.transactions;
+  v_found boolean;
+  v_expected bigint;
+  v_invs uuid[];
+  v_inv uuid;
+  v_affected uuid[];
+  v_sdv uuid;
+  v_result jsonb;
+  v_state text;
+  v_msg text;
+  v_det text;
+begin
+  v_uid := public._require_user();
+  v_fp := md5(jsonb_build_object('tx', p_tx, 'v', p_expected_version, 'sd', coalesce(p_same_day_included, false))::text);
+  v_prev := public._begin_request(v_uid, p_request_id, 'save_transaction', v_fp);
+  if v_prev is not null then return v_prev; end if;
+
+  v_new := public._parse_tx(v_uid, p_tx);
+  v_expected := public._text_int(p_expected_version, 1, 9007199254740991, 'expectedVersion');
+
+  -- Lectura previa sin bloqueo para saber qué inversiones bloquear; después, bloqueo en orden de id (sin deadlocks).
+  select * into v_old from public.transactions t where t.user_id = v_uid and t.id = v_new.id;
+  v_found := found;
+  v_invs := array(select distinct x from unnest(array[v_old.investment_id, v_new.investment_id]) x where x is not null order by x);
+  perform 1 from public.investments i where i.user_id = v_uid and i.id = any (v_invs) order by i.id for update;
+
+  if v_found then
+    select * into v_locked from public.transactions t where t.user_id = v_uid and t.id = v_new.id for update;
+    if not found or v_locked.investment_id is distinct from v_old.investment_id then
+      perform public._fail('retryable', 'El movimiento cambió durante la operación');
+    end if;
+    v_old := v_locked;
+    if v_expected is null then
+      -- Reenvío de un alta con el mismo id (doble envío): idempotente si es idéntica.
+      if v_old.type is not distinct from v_new.type and v_old.date is not distinct from v_new.date
+         and v_old.amount is not distinct from v_new.amount and v_old.account_id is not distinct from v_new.account_id
+         and v_old.to_account_id is not distinct from v_new.to_account_id and v_old.to_amount is not distinct from v_new.to_amount
+         and v_old.category_id is not distinct from v_new.category_id and v_old.investment_id is not distinct from v_new.investment_id
+         and v_old.quantity is not distinct from v_new.quantity and v_old.closes_position is not distinct from v_new.closes_position
+         and v_old.description is not distinct from v_new.description
+         and v_old.rate is not distinct from v_new.rate
+         and v_old.rate_effective_date is not distinct from v_new.rate_effective_date
+         and v_old.rate_source is not distinct from v_new.rate_source
+         and v_old.rate_verification_method is not distinct from v_new.rate_verification_method then
+        v_result := jsonb_build_object('status', 'ok', 'transaction', public._tx_json(v_old), 'duplicate', true);
+        return public._finish_request(v_uid, p_request_id, 'save_transaction', v_fp, v_result);
+      end if;
+      perform public._fail('id_conflict', 'Ya existe un movimiento con ese id');
+    end if;
+    if v_old.row_version <> v_expected then
+      perform public._fail('conflict', 'El movimiento cambió en otro dispositivo');
+    end if;
+    if v_new.date <> v_old.date and v_new.date > current_date + 1 then
+      perform public._fail('validation', 'La fecha no puede ser futura');
+    end if;
+  else
+    if v_expected is not null then
+      perform public._fail('not_found', 'El movimiento no existe');
+    end if;
+    if v_new.date > current_date + 1 then
+      perform public._fail('validation', 'La fecha no puede ser futura');
+    end if;
+  end if;
+
+  -- Aviso histórico: nada se escribe hasta que el cliente reconozca TODAS las valoraciones afectadas.
+  v_affected := public._affected_valuations(v_uid, v_old, v_found, v_new, p_same_day_included);
+  if cardinality(v_affected) > 0 and not (v_affected <@ coalesce(p_ack, '{}')) then
+    return public._confirmation(v_uid, v_affected);
+  end if;
+
+  if v_found then
+    update public.transactions t set type = v_new.type, date = v_new.date, amount = v_new.amount,
+      account_id = v_new.account_id, to_account_id = v_new.to_account_id, to_amount = v_new.to_amount,
+      category_id = v_new.category_id, investment_id = v_new.investment_id, quantity = v_new.quantity,
+      closes_position = v_new.closes_position, description = v_new.description,
+      rate = v_new.rate, rate_effective_date = v_new.rate_effective_date,
+      rate_source = v_new.rate_source, rate_verification_method = v_new.rate_verification_method
+    where t.user_id = v_uid and t.id = v_new.id and t.row_version = v_expected
+    returning * into v_new;
+    if not found then perform public._fail('conflict', 'El movimiento cambió en otro dispositivo'); end if;
+  else
+    insert into public.transactions (user_id, id, type, date, amount, account_id, to_account_id, to_amount,
+      category_id, investment_id, quantity, closes_position, description,
+      rate, rate_effective_date, rate_source, rate_verification_method)
+    values (v_uid, v_new.id, v_new.type, v_new.date, v_new.amount, v_new.account_id, v_new.to_account_id, v_new.to_amount,
+      v_new.category_id, v_new.investment_id, v_new.quantity, v_new.closes_position, v_new.description,
+      v_new.rate, v_new.rate_effective_date, v_new.rate_source, v_new.rate_verification_method)
+    returning * into v_new;
+  end if;
+
+  -- «Ocurrió antes de la valoración de hoy»: se añade a la instantánea de esa valoración.
+  if coalesce(p_same_day_included, false) then
+    select v.id into v_sdv from public.valuations v
+    where v.user_id = v_uid and v.investment_id = v_new.investment_id and v.date = v_new.date;
+    if v_sdv is null then
+      perform public._fail('validation', 'No hay una valoración ese día para esta inversión');
+    end if;
+    insert into public.valuation_transactions (user_id, valuation_id, transaction_id)
+    values (v_uid, v_sdv, v_new.id) on conflict do nothing;
+  end if;
+
+  foreach v_inv in array v_invs loop
+    perform public._check_position(v_uid, v_inv);
+  end loop;
+
+  update public.valuations v set review_needed_at = now() where v.user_id = v_uid and v.id = any (v_affected);
+  insert into public.ledger_revisions (user_id, entity, entity_id, action, before, after, affected_valuation_ids, request_id)
+  values (v_uid, 'transaction', v_new.id, case when v_found then 'update' else 'create' end,
+          case when v_found then public._tx_json(v_old) end, public._tx_json(v_new), v_affected, p_request_id);
+
+  v_result := jsonb_build_object('status', 'ok', 'transaction', public._tx_json(v_new),
+                                 'affectedValuations', to_jsonb(v_affected));
+  return public._finish_request(v_uid, p_request_id, 'save_transaction', v_fp, v_result);
+exception when others then
+  get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text, v_det = pg_exception_detail;
+  perform public._map_error(v_state, v_msg, v_det);
+  return null;
+end $$;
+-- Privilegios: solo `save_transaction` (SECURITY DEFINER) es invocable por la
+-- app. Los auxiliares quedan SIN EXECUTE para los roles cliente, igual que en
+-- 20261011000600: `_parse_tx` y `_text_numeric` se ejecutan solo como dueño
+-- dentro de la RPC, y `tg_transaction_rate_check` se dispara solo como trigger
+-- (el EXECUTE no se comprueba al dispararse, así que se revoca a todos).
+revoke all on function
+  public._parse_tx(uuid, jsonb),
+  public.tg_transaction_rate_check(),
+  public._text_numeric(text, text)
+from public, anon, authenticated;
+revoke all on function public.save_transaction(uuid, jsonb, text, uuid[], boolean) from public, anon;
+grant execute on function public.save_transaction(uuid, jsonb, text, uuid[], boolean) to authenticated;
